@@ -568,10 +568,11 @@ def test_curate_merge_review_deadline(
     ],
 )
 @pytest.mark.parametrize("confidence", [0.0, 0.4])
+@pytest.mark.parametrize("role_options, role", [([], "memory-curator"), (["--role", "editor"], "editor")])
 def test_curate_merge_preview_matches_commit_without_writes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch,
     ids: list[str], options: list[str], scope: tuple[str, str, str], archive: bool,
-    confidence: float,
+    confidence: float, role_options: list[str], role: str,
 ) -> None:
     store = JsonMemoBoxStore(tmp_path / "project")
     store.add_mail(make_mail(1, project="first", workspace="desk", team="blue",
@@ -581,7 +582,7 @@ def test_curate_merge_preview_matches_commit_without_writes(
     before = {p: None if p.is_dir() else p.read_bytes() for p in store.root.rglob("*")}
     args = [
         "--store", str(store.root), "curate", "merge", *ids, "--subject", "Combined",
-        "--summary", "Review", "--valid-until", "2028-03-01", "--json", *options,
+        "--summary", "Review", "--valid-until", "2028-03-01", "--json", *options, *role_options,
     ]
 
     def unexpected_write(*args: Any, **kwargs: Any) -> None:
@@ -602,6 +603,7 @@ def test_curate_merge_preview_matches_commit_without_writes(
         "project": scope[0],
         "workspace": scope[1],
         "team": scope[2],
+        "role": role,
         "valid_until": "2028-03-01",
         "importance": "critical",
         "confidence": confidence,
@@ -610,6 +612,7 @@ def test_curate_merge_preview_matches_commit_without_writes(
         "risk_count": 0,
         "archive_ids": ids[:2] if archive else [],
     }
+    assert f"role={role!r}" in text_preview.splitlines()
     assert f"importance='critical' confidence={confidence!r}" in text_preview.splitlines()
     assert {p: None if p.is_dir() else p.read_bytes() for p in store.root.rglob("*")} == before
 
@@ -618,6 +621,7 @@ def test_curate_merge_preview_matches_commit_without_writes(
     assert result["source_ids"] == preview["source_ids"]
     merged = store.open_mail(result["merged_id"])
     assert (merged.project, merged.workspace, merged.team) == scope
+    assert merged.role == preview["role"]
     assert merged.valid_until == preview["valid_until"]
     assert merged.importance == preview["importance"]
     assert merged.confidence == preview["confidence"]
